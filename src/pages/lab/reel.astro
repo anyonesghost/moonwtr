@@ -2,9 +2,17 @@
 // Hidden route (noindex): the multi-piece reel. Built on the scroll-test prototype.
 // Data:   src/data/pieces.json   (edit titles/hooks there)
 // Frames: node scripts/convert-frames.mjs reel   -> public/lab/reel/<id>/...
-import pieces from '../../data/pieces.json';
+import { getCollection } from 'astro:content';
+import piecesData from '../../data/pieces.json';
 import media from '../../data/media.json';
 import { buildTimeline, timecode, VF } from '../../scripts/reel/timeline';
+
+// Process markers: intention + decisions come from src/content/work/<piece id>.md, so there is one source of truth.
+const work = new Map((await getCollection('work')).map((e) => [e.id, e.data]));
+const pieces = piecesData.map((p) => {
+  const w = work.get(p.id);
+  return { ...p, intention: w?.intention, decisions: w?.decisions };
+});
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 // Heavy media (frames, cards, hotspots) can live on another host: set mediaBase in src/data/media.json.
@@ -61,6 +69,9 @@ const tapes = pieces.map((p, i) => ({
           <h1 class="title__name" id="titleName"></h1>
           <p class="title__meta" id="titleMeta"></p>
           <p class="title__hook" id="titleHook"></p>
+          <button class="title__intent kind-process" id="titleIntent" type="button" hidden>
+            <span class="title__intent-dot" aria-hidden="true"></span>Intention
+          </button>
           <div class="title__cue" id="titleCue" aria-hidden="true">
             <span class="title__cue-text" id="titleCueText">Scroll to explore The Survey</span>
             <span class="title__cue-ring">
@@ -229,7 +240,7 @@ const tapes = pieces.map((p, i) => ({
         align-items: center;
         justify-content: center;
         gap: 14px;
-        padding: 0 24px;
+        padding: 0 24px clamp(60px, 12vh, 110px); /* room for the intention marker above the scroll cue */
         text-align: center;
         pointer-events: none;
         opacity: 0;
@@ -256,6 +267,52 @@ const tapes = pieces.map((p, i) => ({
         line-height: 1.6;
         color: var(--text);
       }
+
+      /* process marker on the title card: opens the intention card */
+      .title__intent {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 10px;
+        padding: 8px 14px;
+        border: 1px solid var(--c);
+        background: rgba(26, 26, 26, 0.55);
+        color: var(--c);
+        font: inherit;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.2em;
+        text-shadow: none;
+        cursor: pointer;
+        pointer-events: none;
+        transition: background-color 200ms var(--ease), box-shadow 200ms var(--ease);
+      }
+      .title__intent[hidden] { display: none; }
+      .title__intent.is-live { pointer-events: auto; }
+      .title__intent:hover, .title__intent:focus-visible { background: var(--c-dim); box-shadow: 0 0 12px var(--c-glow); outline: none; }
+      .title__intent-dot { width: 10px; height: 10px; border: 2px solid var(--c); border-radius: 50%; }
+
+      /* process card: intention / decision text, bottom-left of the stage */
+      .pcard {
+        position: absolute;
+        left: 24px;
+        bottom: 24px;
+        z-index: 6;
+        width: min(420px, calc(100% - 96px));
+        padding: 18px 20px 20px;
+        background: rgba(20, 20, 20, 0.88);
+        box-shadow: 0 0 0 1px var(--c-dim), 0 0 30px var(--c-dim), 0 12px 40px rgba(0, 0, 0, 0.55);
+        backdrop-filter: blur(6px);
+        opacity: 0;
+        transform: translateY(12px);
+        pointer-events: none;
+        transition: opacity 250ms var(--ease), transform 350ms cubic-bezier(0.2, 0.9, 0.25, 1.1);
+      }
+      .pcard.is-open { opacity: 1; transform: none; pointer-events: auto; }
+      .pcard__eyebrow { margin: 0 24px 10px 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.2em; color: var(--c); }
+      .pcard__body { margin: 0; font-size: 13px; line-height: 1.65; color: var(--text); }
+      .pcard__close { position: absolute; top: 8px; right: 10px; padding: 2px 6px; border: 0; background: none; color: var(--mid); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+      .pcard__close:hover, .pcard__close:focus-visible { color: var(--c); outline: none; }
 
       /* scroll cue: only on the first piece's title card; the ring fills as you scroll through it */
       .title__cue {
@@ -805,7 +862,7 @@ const tapes = pieces.map((p, i) => ({
       @media (prefers-reduced-motion: reduce) {
         .hotspot__dot::after, .hotspot__icon, .title__cue-arrow, .tape, .osd.is-paused .osd__mode, .vcr-label.is-on { animation: none; }
         .lore__pop, .lore__line, .vcr, .stage__bg { transition: none; }
-        .hotspot, .hotspot__dot, .rail__stop, .rail__label { transition: none; }
+        .hotspot, .hotspot__dot, .rail__stop, .rail__label, .pcard, .title__intent { transition: none; }
       }
     </style>
 

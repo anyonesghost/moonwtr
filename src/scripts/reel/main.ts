@@ -5,6 +5,7 @@
 import { FrameStore, type StoreManifest, type Variant } from './frame-store';
 import { initGrain, type GrainParams } from './grain';
 import { PieceHotspots, type HotspotFile, type MarkerConfig, type Rect } from './hotspots';
+import { PieceProcess, type Decision } from './process';
 import { buildTimeline, locate, smoothstep as ss, timecode, VH, type Phase, type Timeline } from './timeline';
 import { Vcr, type KeySource } from './vcr';
 
@@ -19,6 +20,8 @@ interface Piece {
   orientation: 'vertical' | 'horizontal';
   hotspots?: string | null; // Blender hotspot export (path under public/)
   markers?: MarkerConfig[];
+  intention?: string; // process: shown from the title card
+  decisions?: Decision[]; // process: one rail stop each
 }
 
 // Touch speed limit: the drawn playhead can't travel faster than this many scrub frames per second,
@@ -91,6 +94,9 @@ export function start() {
   let curPiece = 0; // piece the UI is showing (the end card counts as the last piece)
   let titleEnteredAt = performance.now();
   let hot: { piece: number; h: PieceHotspots } | null = null;
+  let proc: PieceProcess | null = null;
+  const titleIntent = $('titleIntent');
+  titleIntent.addEventListener('click', () => proc?.toggleIntention());
   let hashSynced = '';
   let rect: Rect = { x: 0, y: 0, w: 0, h: 0 };
   let letterbox = false;
@@ -242,6 +248,31 @@ export function start() {
     // hotspots belong to one piece
     hot?.h.destroy();
     hot = null;
+    proc?.destroy();
+    proc = null;
+    const p = pieces[i];
+    titleIntent.hidden = atEnd || !p.intention;
+    if (!atEnd && (p.intention || p.decisions?.length)) {
+      proc = new PieceProcess({
+        stage,
+        railMain,
+        frameCount: p.frameCount,
+        intention: p.intention,
+        decisions: p.decisions ?? [],
+        avoid: (p.markers ?? []).map((m) => Math.round((m.reveal[0] + m.reveal[1]) / 2)),
+        gotoFrame: (idx) => {
+          const sc = tl.scrub[i];
+          const y = sc.start + (idx / (p.frameCount - 1)) * sc.len;
+          // The title card holds the playhead (it snaps scrolling back), so from there jump straight in.
+          if (curSeg.phase === 'title') {
+            window.scrollTo({ top: y, behavior: 'instant' });
+            smoothY = lastY = y;
+          } else {
+            window.scrollTo({ top: y, behavior: reduce.matches ? 'instant' : 'smooth' });
+          }
+        },
+      });
+    }
     wantStore(i);
     layout(i);
     buildHotspots(i);
@@ -403,6 +434,13 @@ export function start() {
     // warm the next piece's first frames so its title card has art behind it
     if (near && !atEnd) stores.get(pi + 1)?.pump(0, 4, false);
 
+    // process markers: the intention marker is only live while its title card is up
+    titleIntent.classList.toggle('is-live', titleOp > 0.5);
+    if (proc) {
+      if (seg.phase !== 'title' && proc.intentionOpen) proc.close();
+      proc.update(atEnd ? n - 1 : frame);
+    }
+
     if (hot) {
       const hn = (stores.get(hot.piece)?.n ?? pieces[hot.piece].frameCount) - 1;
       hot.h.update(atEnd ? hn : Math.min(frame, hn)); // at the end card everything has been passed
@@ -466,6 +504,7 @@ export function start() {
     transition = true;
     document.documentElement.style.overflow = 'hidden';
     hot?.h.closeAll();
+    proc?.close();
 
     const dir: 1 | -1 = targetY > fromY ? 1 : -1;
     const { seg } = locate(tl, fromY);
